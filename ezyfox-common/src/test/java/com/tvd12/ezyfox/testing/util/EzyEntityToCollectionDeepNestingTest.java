@@ -8,8 +8,10 @@ import com.tvd12.ezyfox.util.EzyObjectToMap;
 import com.tvd12.test.assertion.Asserts;
 import org.testng.annotations.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -143,7 +145,10 @@ public class EzyEntityToCollectionDeepNestingTest {
 
         // then
         Asserts.assertEquals(map.size(), 3);
-        Asserts.assertEquals(map.get(Arrays.asList(1, 2)), Collections.singletonList("x"));
+        Asserts.assertEquals(
+            map.get(Arrays.asList(1, 2)),
+            new ArrayList<>(Collections.singletonList("x"))
+        );
         Asserts.assertEquals(
             map.get(Collections.singletonMap("k", Arrays.asList(1, 2))),
             "y"
@@ -164,8 +169,8 @@ public class EzyEntityToCollectionDeepNestingTest {
 
         // then
         Asserts.assertEquals(list.size(), 2);
-        Asserts.assertEquals(list.get(0), Collections.emptyList());
-        Asserts.assertEquals(list.get(1), Collections.emptyMap());
+        Asserts.assertEquals(list.get(0), new ArrayList<>());
+        Asserts.assertEquals(list.get(1), new HashMap<>());
     }
 
     private static EzyArray newDeepArrays(int depth) {
