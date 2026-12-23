@@ -34,8 +34,8 @@ public class MsgPackSimpleDeserializerTest extends MsgPackCodecTest {
     @Test
     public void deepNestedArrayTest() {
         // given
-        MsgPackSimpleDeserializer deserializer = new MsgPackSimpleDeserializer();
         int depth = 100_000;
+        MsgPackSimpleDeserializer deserializer = new MsgPackSimpleDeserializer(depth + 1);
         byte[] bytes = new byte[depth + 1];
         Arrays.fill(bytes, (byte) 0x91);
         bytes[depth] = (byte) 0x90;
@@ -55,8 +55,8 @@ public class MsgPackSimpleDeserializerTest extends MsgPackCodecTest {
     @Test
     public void deepNestedMapTest() {
         // given
-        MsgPackSimpleDeserializer deserializer = new MsgPackSimpleDeserializer();
         int depth = 50_000;
+        MsgPackSimpleDeserializer deserializer = new MsgPackSimpleDeserializer(depth + 1);
         byte[] bytes = new byte[depth * 2 + 1];
         for (int i = 0; i < depth; ++i) {
             bytes[i * 2] = (byte) 0x81;
@@ -147,5 +147,83 @@ public class MsgPackSimpleDeserializerTest extends MsgPackCodecTest {
         assert command == 26 : "deserialize error";
         assert token.equals("abcdef") : "deserialize error";
         Asserts.assertEquals(token, "abcdef");
+    }
+
+    @Test
+    public void deserializeArrayDepthLimitTest() {
+        // given
+        MsgPackSimpleDeserializer deserializer = new MsgPackSimpleDeserializer(3);
+        byte[] allowed = new byte[]{(byte) 0x91, (byte) 0x91, (byte) 0x91, 1};
+        byte[] exceeded = new byte[]{(byte) 0x91, (byte) 0x91, (byte) 0x91, (byte) 0x91, 1};
+        byte[] exceededEmpty = new byte[]{(byte) 0x91, (byte) 0x91, (byte) 0x91, (byte) 0x90};
+
+        // when
+        EzyArray array = deserializer.deserialize(allowed);
+        Throwable e1 = Asserts.assertThrows(() -> deserializer.deserialize(exceeded));
+        Throwable e2 = Asserts.assertThrows(() -> deserializer.deserialize(exceededEmpty));
+
+        // then
+        Asserts.assertEquals(
+            array.get(0, EzyArray.class).get(0, EzyArray.class).get(0, int.class),
+            1
+        );
+        Asserts.assertEqualsType(e1, EzyCodecException.class);
+        Asserts.assertEquals(e1.getMessage(), "nesting depth exceeds the limit: 3");
+        Asserts.assertEqualsType(e2, EzyCodecException.class);
+    }
+
+    @Test
+    public void deserializeMapDepthLimitTest() {
+        // given
+        MsgPackSimpleDeserializer deserializer = new MsgPackSimpleDeserializer(2);
+        byte[] allowed = new byte[]{(byte) 0x81, (byte) 0xa1, 'a', (byte) 0x81, (byte) 0xa1, 'b', 1};
+        byte[] exceeded = new byte[]{
+            (byte) 0x81, (byte) 0xa1, 'a',
+            (byte) 0x81, (byte) 0xa1, 'b',
+            (byte) 0x91, 1
+        };
+
+        // when
+        EzyObject object = deserializer.deserialize(allowed);
+        Throwable e = Asserts.assertThrows(() -> deserializer.deserialize(exceeded));
+
+        // then
+        Asserts.assertEquals(
+            object.get("a", EzyObject.class).get("b", int.class),
+            1
+        );
+        Asserts.assertEqualsType(e, EzyCodecException.class);
+    }
+
+    @Test
+    public void deserializeDeepArrayWithDefaultLimitTest() {
+        // given
+        MsgPackSimpleDeserializer deserializer = new MsgPackSimpleDeserializer();
+        int depth = MsgPackSimpleDeserializer.DEFAULT_MAX_DEPTH + 1;
+        byte[] bytes = new byte[depth + 1];
+        Arrays.fill(bytes, 0, depth, (byte) 0x91);
+        bytes[depth] = 1;
+
+        // when
+        Throwable e = Asserts.assertThrows(() -> deserializer.deserialize(bytes));
+
+        // then
+        Asserts.assertEqualsType(e, EzyCodecException.class);
+    }
+
+    @Test
+    public void invalidMaxDepthUsesDefaultTest() {
+        // given
+        MsgPackSimpleDeserializer deserializer = new MsgPackSimpleDeserializer(0);
+        int depth = MsgPackSimpleDeserializer.DEFAULT_MAX_DEPTH;
+        byte[] bytes = new byte[depth + 1];
+        Arrays.fill(bytes, 0, depth, (byte) 0x91);
+        bytes[depth] = 1;
+
+        // when
+        EzyArray array = deserializer.deserialize(bytes);
+
+        // then
+        Asserts.assertEquals(array.size(), 1);
     }
 }
