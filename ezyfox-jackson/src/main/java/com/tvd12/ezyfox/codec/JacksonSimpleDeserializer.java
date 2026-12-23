@@ -15,9 +15,17 @@ import java.util.Map.Entry;
 public class JacksonSimpleDeserializer implements EzyMessageDeserializer {
 
     protected final ObjectMapper objectMapper;
+    protected final int maxDepth;
+
+    public static final int DEFAULT_MAX_DEPTH = 1000;
 
     public JacksonSimpleDeserializer(ObjectMapper objectMapper) {
+        this(objectMapper, DEFAULT_MAX_DEPTH);
+    }
+
+    public JacksonSimpleDeserializer(ObjectMapper objectMapper, int maxDepth) {
         this.objectMapper = objectMapper;
+        this.maxDepth = maxDepth > 0 ? maxDepth : DEFAULT_MAX_DEPTH;
     }
 
     @Override
@@ -94,7 +102,7 @@ public class JacksonSimpleDeserializer implements EzyMessageDeserializer {
     }
 
     private Object parseContainer(JsonNode root) {
-        ParseFrame frame = new ParseFrame(null, null, root);
+        ParseFrame frame = newFrame(null, null, root);
         while (true) {
             String key = null;
             JsonNode child = null;
@@ -115,24 +123,36 @@ public class JacksonSimpleDeserializer implements EzyMessageDeserializer {
                 frame.parent.add(frame.key, value);
                 frame = frame.parent;
             } else if (child.isArray() || child.isObject()) {
-                frame = new ParseFrame(frame, key, child);
+                frame = newFrame(frame, key, child);
             } else {
                 frame.add(key, parseValue(child));
             }
         }
     }
 
+    private ParseFrame newFrame(ParseFrame parent, String key, JsonNode node) {
+        int depth = parent != null ? parent.depth + 1 : 1;
+        if (depth > maxDepth) {
+            throw new EzyCodecException(
+                "nesting depth exceeds the limit: " + maxDepth
+            );
+        }
+        return new ParseFrame(parent, key, node, depth);
+    }
+
     private static final class ParseFrame {
         private final ParseFrame parent;
         private final String key;
+        private final int depth;
         private final EzyArray array;
         private final EzyObject object;
         private final Iterator<JsonNode> elements;
         private final Iterator<Entry<String, JsonNode>> fields;
 
-        private ParseFrame(ParseFrame parent, String key, JsonNode node) {
+        private ParseFrame(ParseFrame parent, String key, JsonNode node, int depth) {
             this.parent = parent;
             this.key = key;
+            this.depth = depth;
             if (node.isArray()) {
                 this.array = EzyEntityFactory.newArray();
                 this.object = null;
