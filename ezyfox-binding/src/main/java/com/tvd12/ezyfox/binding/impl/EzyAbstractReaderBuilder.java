@@ -7,6 +7,7 @@ import com.tvd12.ezyfox.binding.EzyReader;
 import com.tvd12.ezyfox.binding.EzyUnmarshaller;
 import com.tvd12.ezyfox.binding.annotation.EzyPostRead;
 import com.tvd12.ezyfox.binding.exception.EzyReadValueException;
+import com.tvd12.ezyfox.binding.exception.EzyUnmarshalDepthException;
 import com.tvd12.ezyfox.io.EzyStrings;
 import com.tvd12.ezyfox.reflect.EzyClass;
 import com.tvd12.ezyfox.reflect.EzyClasses;
@@ -102,6 +103,12 @@ public abstract class EzyAbstractReaderBuilder
                 .append("try {"))
             .append(new EzyInstruction("\t\t", "\n")
                 .append("return this." + getReadMethodName() + "$impl(" + paramNamesChain + ")"))
+            .append(new EzyInstruction("\t", "\n", false)
+                .append("} catch(")
+                .clazz(EzyUnmarshalDepthException.class)
+                .append(" e) {"))
+            .append(new EzyInstruction("\t\t", "\n")
+                .append("throw e"))
             .append(new EzyInstruction("\t", "\n", false)
                 .append("} catch(")
                 .clazz(Exception.class)
