@@ -6,8 +6,10 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -60,19 +62,23 @@ public final class EzyFileUtil {
         boolean recursive,
         Collection<File> output
     ) {
-        File[] files = returnNotNull(directory.listFiles(), new File[0]);
-        for (File file : files) {
-            if (file.isDirectory()) {
-                continue;
-            }
-            if (filter.test(file)) {
-                output.add(file);
-            }
-        }
-        if (recursive) {
+        Deque<File> directories = new ArrayDeque<>();
+        directories.push(directory);
+        while (!directories.isEmpty()) {
+            File[] files = returnNotNull(directories.pop().listFiles(), new File[0]);
             for (File file : files) {
                 if (file.isDirectory()) {
-                    listFiles0(file, filter, true, output);
+                    continue;
+                }
+                if (filter.test(file)) {
+                    output.add(file);
+                }
+            }
+            if (recursive) {
+                for (int i = files.length - 1; i >= 0; --i) {
+                    if (files[i].isDirectory()) {
+                        directories.push(files[i]);
+                    }
                 }
             }
         }

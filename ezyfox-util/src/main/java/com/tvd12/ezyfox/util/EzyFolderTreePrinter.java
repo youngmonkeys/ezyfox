@@ -5,7 +5,9 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.io.File;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
 import static com.tvd12.ezyfox.util.EzyReturner.returnNotNull;
@@ -38,15 +40,21 @@ public class EzyFolderTreePrinter {
         return sb.toString();
     }
 
-    private void print(EzyFile file, StringBuilder sb) {
-        String first = file.getParent() != null ? branchString : "";
-        sb.append(printIndents(file))
-            .append(first)
-            .append(file.getName())
-            .append(file.isFile() ? "" : "/")
-            .append("\n");
-        for (EzyFile child : file.getChildren()) {
-            print(child, sb);
+    private void print(EzyFile root, StringBuilder sb) {
+        Deque<EzyFile> stack = new ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            EzyFile file = stack.pop();
+            String first = file.getParent() != null ? branchString : "";
+            sb.append(printIndents(file))
+                .append(first)
+                .append(file.getName())
+                .append(file.isFile() ? "" : "/")
+                .append("\n");
+            List<EzyFile> children = file.getChildren();
+            for (int i = children.size() - 1; i >= 0; --i) {
+                stack.push(children.get(i));
+            }
         }
     }
 
@@ -65,22 +73,33 @@ public class EzyFolderTreePrinter {
         return sb.toString();
     }
 
-    private void visitFile(EzyFile parent, File file) {
-        if (file.isFile()) {
+    private void visitFile(EzyFile root, File folder) {
+        if (folder.isFile()) {
             if (printFile) {
-                EzyFile item = new EzyFile(file);
-                item.setParent(parent);
+                EzyFile item = new EzyFile(folder);
+                item.setParent(root);
             }
-        } else {
-            File[] files = returnNotNull(file.listFiles(), new File[0]);
+            return;
+        }
+        Deque<EzyFile> parents = new ArrayDeque<>();
+        Deque<File> folders = new ArrayDeque<>();
+        parents.push(root);
+        folders.push(folder);
+        while (!folders.isEmpty()) {
+            EzyFile parent = parents.pop();
+            File[] files = returnNotNull(folders.pop().listFiles(), new File[0]);
             for (int i = 0; i < files.length; ++i) {
-                if (files[i].isFile() && !printFile) {
+                boolean isFile = files[i].isFile();
+                if (isFile && !printFile) {
                     continue;
                 }
                 EzyFile item = new EzyFile(files[i]);
-                visitFile(item, files[i]);
                 item.setParent(parent);
                 item.setLastFileInFolder(i == files.length - 1);
+                if (!isFile) {
+                    parents.push(item);
+                    folders.push(files[i]);
+                }
             }
         }
     }

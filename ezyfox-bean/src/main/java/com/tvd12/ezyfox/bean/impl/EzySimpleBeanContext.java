@@ -1214,18 +1214,15 @@ public class EzySimpleBeanContext
             EzyBeanContext context,
             boolean finish
         ) {
-            Set<EzyBeanKey> keySet = new HashSet<>(unloadedSingletons.keySet());
-            for (EzyBeanKey key : keySet) {
-                Set<Class<?>> uncompleted = unloadedSingletons.get(key);
-                logger.debug("unload bean: {}, uncompleted: {}", key, uncompleted);
-                logger.debug("try load bean {} again", key);
-                loadUncompletedSingletons(context, key, uncompleted, finish);
-            }
-            if (finish) {
-                while (!unloadedSingletons.isEmpty()) {
-                    tryLoadUncompletedSingletonsAgain(context, true);
+            do {
+                Set<EzyBeanKey> keySet = new HashSet<>(unloadedSingletons.keySet());
+                for (EzyBeanKey key : keySet) {
+                    Set<Class<?>> uncompleted = unloadedSingletons.get(key);
+                    logger.debug("unload bean: {}, uncompleted: {}", key, uncompleted);
+                    logger.debug("try load bean {} again", key);
+                    loadUncompletedSingletons(context, key, uncompleted, finish);
                 }
-            }
+            } while (finish && !unloadedSingletons.isEmpty());
         }
 
         private void loadUncompletedSingletons(

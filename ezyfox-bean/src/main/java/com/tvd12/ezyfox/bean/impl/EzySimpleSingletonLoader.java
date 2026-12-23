@@ -9,7 +9,12 @@ import com.tvd12.ezyfox.reflect.EzyField;
 import com.tvd12.ezyfox.reflect.EzyMethod;
 import com.tvd12.ezyfox.reflect.EzySetterMethod;
 
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -336,12 +341,22 @@ public abstract class EzySimpleSingletonLoader
     }
 
     protected void detectCircularDependency(Class[] parameterTypes, StringBuilder log) {
-        for (Class paramType : parameterTypes) {
+        Set<Class> expandedTypes = new HashSet<>();
+        Deque<Iterator<Class>> stack = new ArrayDeque<>();
+        stack.push(Arrays.asList(parameterTypes).iterator());
+        while (!stack.isEmpty()) {
+            Iterator<Class> iterator = stack.peek();
+            if (!iterator.hasNext()) {
+                stack.pop();
+                continue;
+            }
+            Class paramType = iterator.next();
             log.append(" => ").append(paramType);
             if (paramType.equals(clazz.getClazz())) {
                 throw new IllegalStateException("circular dependency detected, " + log);
-            } else {
-                detectCircularDependency(getConstructorParameterTypes(paramType), log);
+            }
+            if (expandedTypes.add(paramType)) {
+                stack.push(Arrays.asList(getConstructorParameterTypes(paramType)).iterator());
             }
         }
     }

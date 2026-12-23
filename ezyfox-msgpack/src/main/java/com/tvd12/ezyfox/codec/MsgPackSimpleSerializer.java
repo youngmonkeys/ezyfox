@@ -69,22 +69,24 @@ public class MsgPackSimpleSerializer
         parsers.put(int[].class, writer((v, o) -> writeInts((int[]) v, o)));
         parsers.put(long[].class, writer((v, o) -> writeLongs((long[]) v, o)));
         parsers.put(short[].class, writer((v, o) -> writeShorts((short[]) v, o)));
-        parsers.put(String[].class, writer((v, o) -> writeValues((Object[]) v, o)));
+        parsers.put(String[].class, container((v, p, o) -> openValues((Object[]) v, p, o)));
 
         parsers.put(Byte[].class, writer((v, o) -> writeBytes((Byte[]) v, o)));
-        parsers.put(Boolean[].class, writer((v, o) -> writeValues((Object[]) v, o)));
+        parsers.put(Boolean[].class, container((v, p, o) -> openValues((Object[]) v, p, o)));
         parsers.put(Character[].class, writer((v, o) -> writeChars((Character[]) v, o)));
-        parsers.put(Double[].class, writer((v, o) -> writeValues((Object[]) v, o)));
-        parsers.put(Float[].class, writer((v, o) -> writeValues((Object[]) v, o)));
-        parsers.put(Integer[].class, writer((v, o) -> writeValues((Object[]) v, o)));
-        parsers.put(Long[].class, writer((v, o) -> writeValues((Object[]) v, o)));
-        parsers.put(Short[].class, writer((v, o) -> writeValues((Object[]) v, o)));
+        parsers.put(Double[].class, container((v, p, o) -> openValues((Object[]) v, p, o)));
+        parsers.put(Float[].class, container((v, p, o) -> openValues((Object[]) v, p, o)));
+        parsers.put(Integer[].class, container((v, p, o) -> openValues((Object[]) v, p, o)));
+        parsers.put(Long[].class, container((v, p, o) -> openValues((Object[]) v, p, o)));
+        parsers.put(Short[].class, container((v, p, o) -> openValues((Object[]) v, p, o)));
 
-        EzyParser<Object, byte[]> mapWriter = writer((v, o) -> writeMap((Map<?, ?>) v, o));
-        EzyParser<Object, byte[]> objectWriter = writer((v, o) -> writeObject((EzyObject) v, o));
-        EzyParser<Object, byte[]> arrayWriter = writer((v, o) -> writeArray((EzyArray) v, o));
+        EzyParser<Object, byte[]> mapWriter = container((v, p, o) -> openMap((Map<?, ?>) v, p, o));
+        EzyParser<Object, byte[]> objectWriter =
+            container((v, p, o) -> openObject((EzyObject) v, p, o));
+        EzyParser<Object, byte[]> arrayWriter =
+            container((v, p, o) -> openArray((EzyArray) v, p, o));
         EzyParser<Object, byte[]> collectionWriter =
-            writer((v, o) -> writeCollection((Collection<?>) v, o));
+            container((v, p, o) -> openCollection((Collection<?>) v, p, o));
         parsers.put(Map.class, mapWriter);
         parsers.put(AbstractMap.class, mapWriter);
         parsers.put(HashMap.class, mapWriter);
@@ -395,6 +397,10 @@ public class MsgPackSimpleSerializer
         return new WriterParser(writer);
     }
 
+    private EzyParser<Object, byte[]> container(ContainerOpener opener) {
+        return new ContainerParser(opener);
+    }
+
     private byte[] toBytes(Consumer<Output> writer) {
         Output out = new Output(INITIAL_CAPACITY);
         writer.accept(out);
@@ -402,11 +408,18 @@ public class MsgPackSimpleSerializer
     }
 
     private void writeValue(Object value, Output out) {
+        writeFrames(writeItem(value, null, out), out);
+    }
+
+    private WriteFrame writeItem(Object value, WriteFrame parent, Output out) {
         if (value == null) {
             out.write(0xc0);
-            return;
+            return parent;
         }
         EzyParser<Object, byte[]> parser = getParser(value.getClass());
+        if (parser instanceof ContainerParser) {
+            return ((ContainerParser) parser).opener.open(value, parent, out);
+        }
         if (parser instanceof WriterParser) {
             ((WriterParser) parser).writer.write(value, out);
         } else if (parser != null) {
@@ -414,6 +427,36 @@ public class MsgPackSimpleSerializer
         } else {
             out.write(parseWithNoParser(value));
         }
+        return parent;
+    }
+
+    private void writeFrames(WriteFrame frame, Output out) {
+        WriteFrame current = frame;
+        while (current != null) {
+            current = writeNext(current, out);
+        }
+    }
+
+    private WriteFrame writeNext(WriteFrame frame, Output out) {
+        if (frame.hasPendingValue) {
+            Object value = frame.pendingValue;
+            frame.pendingValue = null;
+            frame.hasPendingValue = false;
+            return writeItem(value, frame, out);
+        }
+        if (!frame.iterator.hasNext()) {
+            checkSize(frame.size, frame.count);
+            return frame.parent;
+        }
+        Object item = frame.iterator.next();
+        ++frame.count;
+        if (frame.entries) {
+            Entry<?, ?> entry = (Entry<?, ?>) item;
+            frame.pendingValue = entry.getValue();
+            frame.hasPendingValue = true;
+            return writeItem(entry.getKey(), frame, out);
+        }
+        return writeItem(item, frame, out);
     }
 
     private void writeBoolean(boolean value, Output out) {
@@ -615,19 +658,11 @@ public class MsgPackSimpleSerializer
     }
 
     private void writeValues(Object[] value, Output out) {
-        writeArraySize(value.length, out);
-        for (Object item : value) {
-            writeValue(item, out);
-        }
+        writeFrames(openValues(value, null, out), out);
     }
 
     private void writeMap(Map<?, ?> map, Output out) {
         writeEntries(map.entrySet(), map.size(), out);
-    }
-
-    private void writeObject(EzyObject object, Output out) {
-        Set<Entry<Object, Object>> entries = object.entrySet();
-        writeEntries(entries, entries.size(), out);
     }
 
     private void writeEntries(
@@ -635,32 +670,56 @@ public class MsgPackSimpleSerializer
         int size,
         Output out
     ) {
-        writeMapSize(size, out);
-        int count = 0;
-        for (Entry<?, ?> entry : entries) {
-            writeValue(entry.getKey(), out);
-            writeValue(entry.getValue(), out);
-            ++count;
-        }
-        checkSize(size, count);
-    }
-
-    private void writeArray(EzyArray array, Output out) {
-        writeIterator(array.iterator(), array.size(), out);
-    }
-
-    private void writeCollection(Collection<?> collection, Output out) {
-        writeIterator(collection.iterator(), collection.size(), out);
+        writeFrames(openEntries(entries, size, null, out), out);
     }
 
     private void writeIterator(Iterator<?> iterator, int size, Output out) {
+        writeFrames(openIterator(iterator, size, null, out), out);
+    }
+
+    private WriteFrame openValues(Object[] value, WriteFrame parent, Output out) {
+        return openIterator(Arrays.asList(value).iterator(), value.length, parent, out);
+    }
+
+    private WriteFrame openMap(Map<?, ?> map, WriteFrame parent, Output out) {
+        return openEntries(map.entrySet(), map.size(), parent, out);
+    }
+
+    private WriteFrame openObject(EzyObject object, WriteFrame parent, Output out) {
+        Set<Entry<Object, Object>> entries = object.entrySet();
+        return openEntries(entries, entries.size(), parent, out);
+    }
+
+    private WriteFrame openArray(EzyArray array, WriteFrame parent, Output out) {
+        return openIterator(array.iterator(), array.size(), parent, out);
+    }
+
+    private WriteFrame openCollection(
+        Collection<?> collection,
+        WriteFrame parent,
+        Output out
+    ) {
+        return openIterator(collection.iterator(), collection.size(), parent, out);
+    }
+
+    private WriteFrame openEntries(
+        Collection<? extends Entry<?, ?>> entries,
+        int size,
+        WriteFrame parent,
+        Output out
+    ) {
+        writeMapSize(size, out);
+        return new WriteFrame(parent, entries.iterator(), size, true);
+    }
+
+    private WriteFrame openIterator(
+        Iterator<?> iterator,
+        int size,
+        WriteFrame parent,
+        Output out
+    ) {
         writeArraySize(size, out);
-        int count = 0;
-        while (iterator.hasNext()) {
-            writeValue(iterator.next(), out);
-            ++count;
-        }
-        checkSize(size, count);
+        return new WriteFrame(parent, iterator, size, false);
     }
 
     private static void checkSize(int expected, int actual) {
@@ -674,6 +733,47 @@ public class MsgPackSimpleSerializer
     @FunctionalInterface
     private interface ValueWriter {
         void write(Object value, Output out);
+    }
+
+    @FunctionalInterface
+    private interface ContainerOpener {
+        WriteFrame open(Object value, WriteFrame parent, Output out);
+    }
+
+    private static final class WriteFrame {
+        private final WriteFrame parent;
+        private final Iterator<?> iterator;
+        private final int size;
+        private final boolean entries;
+        private int count;
+        private Object pendingValue;
+        private boolean hasPendingValue;
+
+        private WriteFrame(
+            WriteFrame parent,
+            Iterator<?> iterator,
+            int size,
+            boolean entries
+        ) {
+            this.parent = parent;
+            this.iterator = iterator;
+            this.size = size;
+            this.entries = entries;
+        }
+    }
+
+    private final class ContainerParser implements EzyParser<Object, byte[]> {
+
+        private final ContainerOpener opener;
+
+        private ContainerParser(ContainerOpener opener) {
+            this.opener = opener;
+        }
+
+        @Override
+        public byte[] parse(Object value) {
+            return toBytes(out -> writeFrames(opener.open(value, null, out), out));
+        }
     }
 
     private final class WriterParser implements EzyParser<Object, byte[]> {
