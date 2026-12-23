@@ -5,7 +5,7 @@ import com.tvd12.ezyfox.builder.EzyBuilder;
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
-import java.util.concurrent.ThreadLocalRandom;
+import java.security.SecureRandom;
 
 public class EzyAesCrypt {
 
@@ -14,6 +14,7 @@ public class EzyAesCrypt {
     private final String transformation;
 
     public static final int DEFAULT_KEY_SIZE = 32;
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final EzyAesCrypt DEFAULT = EzyAesCrypt.builder().build();
 
     public EzyAesCrypt(Builder builder) {
@@ -36,7 +37,7 @@ public class EzyAesCrypt {
 
     public byte[] encrypt(byte[] message, byte[] key) throws Exception {
         byte[] iv = new byte[initVectorSize];
-        ThreadLocalRandom.current().nextBytes(iv);
+        SECURE_RANDOM.nextBytes(iv);
         IvParameterSpec ivParameterSpec = new IvParameterSpec(iv);
 
         SecretKeySpec secretKeySpec = new SecretKeySpec(key, keySpecAlgorithm);

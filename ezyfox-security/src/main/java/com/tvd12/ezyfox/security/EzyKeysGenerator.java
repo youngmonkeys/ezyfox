@@ -3,7 +3,7 @@ package com.tvd12.ezyfox.security;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
-import java.util.concurrent.ThreadLocalRandom;
+import java.security.SecureRandom;
 
 public class EzyKeysGenerator {
 
@@ -11,6 +11,7 @@ public class EzyKeysGenerator {
     protected String algorithm;
 
     public static final String DEFAULT_ALGORITHM = "RSA";
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     protected EzyKeysGenerator(Builder<?> builder) {
         this.keySize = builder.keySize;
@@ -19,7 +20,7 @@ public class EzyKeysGenerator {
 
     public static byte[] randomKey(int keySize) {
         byte[] key = new byte[keySize];
-        ThreadLocalRandom.current().nextBytes(key);
+        SECURE_RANDOM.nextBytes(key);
         return key;
     }
 
