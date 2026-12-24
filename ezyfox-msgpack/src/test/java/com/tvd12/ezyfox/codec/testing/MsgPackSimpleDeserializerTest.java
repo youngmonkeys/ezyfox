@@ -91,6 +91,28 @@ public class MsgPackSimpleDeserializerTest extends MsgPackCodecTest {
     }
 
     @Test
+    public void unexpectedEndOfDataTest() {
+        // given
+        MsgPackSimpleDeserializer deserializer = new MsgPackSimpleDeserializer();
+        byte[][] inputs = new byte[][]{
+            new byte[0],
+            new byte[]{(byte) 0x91},
+            new byte[]{(byte) 0x92, 1},
+            new byte[]{(byte) 0x81, 1},
+            new byte[]{(byte) 0x91, (byte) 0x81, 1}
+        };
+
+        for (byte[] input : inputs) {
+            // when
+            Throwable e = Asserts.assertThrows(() -> deserializer.deserialize(input));
+
+            // then
+            Asserts.assertEqualsType(e, EzyCodecException.class);
+            Asserts.assertEquals(e.getMessage(), "unexpected end of data");
+        }
+    }
+
+    @Test
     public void mixedNestedTest() {
         // given
         MsgPackSimpleDeserializer deserializer = new MsgPackSimpleDeserializer();

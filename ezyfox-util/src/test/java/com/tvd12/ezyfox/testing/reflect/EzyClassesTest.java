@@ -6,6 +6,9 @@ import com.tvd12.test.base.BaseTest;
 import org.testng.annotations.Test;
 
 import java.lang.reflect.Constructor;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 import static com.tvd12.ezyfox.reflect.EzyClasses.isAnnotationPresentIncludeSuper;
 
@@ -86,6 +89,37 @@ public class EzyClassesTest extends BaseTest {
     public Class<?> getTestClass() {
         return EzyClasses.class;
     }
+
+    @SuppressWarnings("rawtypes")
+    @Test
+    public void flatInterfacesTest() {
+        // when
+        Set<Class> actual = EzyClasses.flatInterfaces(DiamondImpl.class);
+
+        // then
+        Asserts.assertEquals(
+            actual,
+            new HashSet<>(Arrays.asList(LeftItf.class, RightItf.class, BaseItf.class))
+        );
+    }
+
+    @SuppressWarnings("rawtypes")
+    @Test
+    public void flatInterfacesNoInterfaceTest() {
+        // when
+        Set<Class> actual = EzyClasses.flatInterfaces(Object.class);
+
+        // then
+        Asserts.assertTrue(actual.isEmpty());
+    }
+
+    public interface BaseItf {}
+
+    public interface LeftItf extends BaseItf {}
+
+    public interface RightItf extends BaseItf {}
+
+    public static class DiamondImpl implements LeftItf, RightItf {}
 
     @ExampleAnnotation
     @SuppressWarnings("unused")
