@@ -284,6 +284,24 @@ public class EzySimpleUnmarshallerDepthTest {
         return value;
     }
 
+    @Test
+    public void sessionContainsUnwrapperTest() {
+        EzySimpleUnmarshaller simpleUnmarshaller = new EzySimpleUnmarshaller();
+        simpleUnmarshaller.addUnwrapper(Node.class, (u, input, output) -> {});
+        simpleUnmarshaller.addReader(
+            UnwrapperCheck.class,
+            (u, value) -> new UnwrapperCheck(
+                u.containsUnwrapper(Node.class),
+                u.containsUnwrapper(TreeNode.class)
+            )
+        );
+
+        UnwrapperCheck check = simpleUnmarshaller.unmarshal("check", UnwrapperCheck.class);
+
+        Asserts.assertTrue(check.containsNodeUnwrapper);
+        Asserts.assertFalse(check.containsTreeNodeUnwrapper);
+    }
+
     @EzyObjectBinding
     public static class Node {
         public String name;
@@ -294,5 +312,18 @@ public class EzySimpleUnmarshallerDepthTest {
     public static class TreeNode {
         public String name;
         public List<TreeNode> children;
+    }
+
+    public static class UnwrapperCheck {
+        public final boolean containsNodeUnwrapper;
+        public final boolean containsTreeNodeUnwrapper;
+
+        public UnwrapperCheck(
+            boolean containsNodeUnwrapper,
+            boolean containsTreeNodeUnwrapper
+        ) {
+            this.containsNodeUnwrapper = containsNodeUnwrapper;
+            this.containsTreeNodeUnwrapper = containsTreeNodeUnwrapper;
+        }
     }
 }

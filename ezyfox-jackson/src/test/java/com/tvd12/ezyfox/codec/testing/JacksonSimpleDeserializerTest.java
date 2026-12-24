@@ -1,9 +1,11 @@
 package com.tvd12.ezyfox.codec.testing;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tvd12.ezyfox.codec.EzyMessageDeserializer;
 import com.tvd12.ezyfox.codec.JacksonSimpleDeserializer;
 import com.tvd12.ezyfox.entity.EzyArray;
+import com.tvd12.ezyfox.entity.EzyObject;
 import com.tvd12.test.assertion.Asserts;
 import com.tvd12.test.base.BaseTest;
 import org.testng.annotations.Test;
@@ -59,5 +61,94 @@ public class JacksonSimpleDeserializerTest extends BaseTest {
         Asserts.assertEquals(actual.get(0, Integer.class), 1);
         Asserts.assertEquals(actual.get(1, Integer.class), 2);
         Asserts.assertEquals(buffer.remaining(), 0);
+    }
+
+    @Test
+    public void parseArrayTest() throws Exception {
+        ExJacksonSimpleDeserializer exDeserializer =
+            new ExJacksonSimpleDeserializer(objectMapper);
+
+        EzyArray actual = exDeserializer.parseArray(
+            objectMapper.readTree("[1, [2], {\"a\": 3}]")
+        );
+
+        Asserts.assertEquals(actual.size(), 3);
+        Asserts.assertEquals(actual.get(0, Integer.class), 1);
+        Asserts.assertEquals(actual.get(1, EzyArray.class).get(0, Integer.class), 2);
+        Asserts.assertEquals(actual.get(2, EzyObject.class).get("a", Integer.class), 3);
+    }
+
+    @Test
+    public void parseObjectTest() throws Exception {
+        ExJacksonSimpleDeserializer exDeserializer =
+            new ExJacksonSimpleDeserializer(objectMapper);
+
+        EzyObject actual = exDeserializer.parseObject(
+            objectMapper.readTree("{\"a\": 1, \"b\": [2], \"c\": {\"d\": \"e\"}}")
+        );
+
+        Asserts.assertEquals(actual.size(), 3);
+        Asserts.assertEquals(actual.get("a", Integer.class), 1);
+        Asserts.assertEquals(actual.get("b", EzyArray.class).get(0, Integer.class), 2);
+        Asserts.assertEquals(actual.get("c", EzyObject.class).get("d", String.class), "e");
+    }
+
+    @Test
+    public void deserializeScalarTest() {
+        Asserts.assertEquals(deserializer.deserialize("1"), 1);
+        Asserts.assertEquals(deserializer.deserialize("2.5"), 2.5D);
+        Asserts.assertEquals(deserializer.deserialize("true"), Boolean.TRUE);
+        Asserts.assertEquals(deserializer.deserialize("\"abc\""), "abc");
+        Asserts.assertNull(deserializer.deserialize("null"));
+    }
+
+    @Test
+    public void positiveMaxDepthTest() {
+        ExJacksonSimpleDeserializer exDeserializer =
+            new ExJacksonSimpleDeserializer(objectMapper, 3);
+
+        Asserts.assertEquals(exDeserializer.getMaxDepth(), 3);
+    }
+
+    @Test
+    public void nonPositiveMaxDepthUsesDefaultTest() {
+        ExJacksonSimpleDeserializer zeroDeserializer =
+            new ExJacksonSimpleDeserializer(objectMapper, 0);
+        ExJacksonSimpleDeserializer negativeDeserializer =
+            new ExJacksonSimpleDeserializer(objectMapper, -1);
+
+        Asserts.assertEquals(
+            zeroDeserializer.getMaxDepth(),
+            JacksonSimpleDeserializer.DEFAULT_MAX_DEPTH
+        );
+        Asserts.assertEquals(
+            negativeDeserializer.getMaxDepth(),
+            JacksonSimpleDeserializer.DEFAULT_MAX_DEPTH
+        );
+    }
+
+    private static class ExJacksonSimpleDeserializer extends JacksonSimpleDeserializer {
+
+        ExJacksonSimpleDeserializer(ObjectMapper objectMapper) {
+            super(objectMapper);
+        }
+
+        ExJacksonSimpleDeserializer(ObjectMapper objectMapper, int maxDepth) {
+            super(objectMapper, maxDepth);
+        }
+
+        int getMaxDepth() {
+            return maxDepth;
+        }
+
+        @Override
+        public EzyArray parseArray(JsonNode node) {
+            return super.parseArray(node);
+        }
+
+        @Override
+        public EzyObject parseObject(JsonNode node) {
+            return super.parseObject(node);
+        }
     }
 }
