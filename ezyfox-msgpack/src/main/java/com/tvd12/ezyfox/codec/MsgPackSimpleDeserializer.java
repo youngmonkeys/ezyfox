@@ -21,8 +21,16 @@ public class MsgPackSimpleDeserializer implements EzyMessageDeserializer {
     protected final ArraySizeDeserializer arraySizeDeserializer;
     protected final StringSizeDeserializer stringSizeDeserializer;
     protected final Map<MsgPackType, EzyParser<ByteBuffer, Object>> parsers;
+    protected final int maxDepth;
+
+    public static final int DEFAULT_MAX_DEPTH = 1000;
 
     public MsgPackSimpleDeserializer() {
+        this(DEFAULT_MAX_DEPTH);
+    }
+
+    public MsgPackSimpleDeserializer(int maxDepth) {
+        this.maxDepth = maxDepth > 0 ? maxDepth : DEFAULT_MAX_DEPTH;
         this.typeParser = new MsgPackTypeParser();
         this.mapSizeDeserializer = new MapSizeDeserializer();
         this.arraySizeDeserializer = new ArraySizeDeserializer();
@@ -59,6 +67,7 @@ public class MsgPackSimpleDeserializer implements EzyMessageDeserializer {
                 case FIXMAP:
                 case MAP16:
                 case MAP32:
+                    checkDepth(frame);
                     EzyObject object = EzyEntityFactory.newObject();
                     int mapSize = getMapSize(buffer, sizeBytes(type));
                     if (mapSize > 0) {
@@ -70,6 +79,7 @@ public class MsgPackSimpleDeserializer implements EzyMessageDeserializer {
                 case FIXARRAY:
                 case ARRAY16:
                 case ARRAY32:
+                    checkDepth(frame);
                     EzyArray array = EzyEntityFactory.newArray();
                     int arraySize = parseArraySize(buffer, sizeBytes(type));
                     if (arraySize > 0) {
@@ -92,6 +102,15 @@ public class MsgPackSimpleDeserializer implements EzyMessageDeserializer {
                 value = frame.value();
                 frame = frame.parent;
             }
+        }
+    }
+
+    private void checkDepth(Frame frame) {
+        int depth = frame != null ? frame.depth + 1 : 1;
+        if (depth > maxDepth) {
+            throw new EzyCodecException(
+                "nesting depth exceeds the limit: " + maxDepth
+            );
         }
     }
 
@@ -348,6 +367,7 @@ public class MsgPackSimpleDeserializer implements EzyMessageDeserializer {
         private final Frame parent;
         private final EzyObject object;
         private final EzyArray array;
+        private final int depth;
         private int remaining;
         private Object key;
         private boolean hasKey;
@@ -356,6 +376,7 @@ public class MsgPackSimpleDeserializer implements EzyMessageDeserializer {
             this.parent = parent;
             this.object = object;
             this.array = array;
+            this.depth = parent != null ? parent.depth + 1 : 1;
             this.remaining = remaining;
         }
 

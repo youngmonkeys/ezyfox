@@ -1,9 +1,10 @@
 package com.tvd12.ezyfox.reflect;
 
-import com.tvd12.ezyfox.collect.Sets;
-
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -144,10 +145,14 @@ public final class EzyClasses {
 
     @SuppressWarnings("rawtypes")
     public static Set<Class> flatInterfaces(Class clazz) {
-        Class[] interfaces = clazz.getInterfaces();
-        Set<Class> classes = new HashSet<>(Sets.newHashSet(interfaces));
-        for (Class itf : interfaces) {
-            classes.addAll(flatInterfaces(itf));
+        Set<Class> classes = new HashSet<>();
+        Deque<Class> stack = new ArrayDeque<>();
+        Collections.addAll(stack, clazz.getInterfaces());
+        while (!stack.isEmpty()) {
+            Class itf = stack.pop();
+            if (classes.add(itf)) {
+                Collections.addAll(stack, itf.getInterfaces());
+            }
         }
         return classes;
     }
@@ -163,9 +168,8 @@ public final class EzyClasses {
         Set<Class> superClasses = flatSuperClasses(clazz, includeObject);
         Set<Class> classes = new HashSet<>(interfaces);
         for (Class superClass : superClasses) {
-            Set<Class> superAndInterfaceClasses = flatSuperAndInterfaceClasses(superClass, includeObject);
             classes.add(superClass);
-            classes.addAll(superAndInterfaceClasses);
+            classes.addAll(flatInterfaces(superClass));
         }
         return classes;
     }

@@ -34,6 +34,6 @@ public class JacksonCodecCreator implements EzyCodecCreator {
 
     @Override
     public Object newDecoder(int maxRequestSize) {
-        return new JacksonByteToMessageDecoder(deserializer);
+        return new JacksonByteToMessageDecoder(deserializer, maxRequestSize);
     }
 }

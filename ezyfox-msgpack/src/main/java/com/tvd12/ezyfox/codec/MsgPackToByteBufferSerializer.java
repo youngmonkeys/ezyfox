@@ -41,6 +41,13 @@ public class MsgPackToByteBufferSerializer
     }
 
     @Override
+    public ByteBuffer write(Object value) {
+        List<ByteBuffer> buffers = new ArrayList<>();
+        writeFrames(writeItem(value, null, buffers), buffers);
+        return buffers.size() == 1 ? buffers.get(0) : merge(buffers);
+    }
+
+    @Override
     protected void addParsers(Map<Class<?>, EzyParser<Object, ByteBuffer>> parsers) {
         parsers.put(Boolean.class, this::parseBoolean);
         parsers.put(Byte.class, this::parseByte);
@@ -71,21 +78,25 @@ public class MsgPackToByteBufferSerializer
         parsers.put(Long[].class, this::parseWrapperLongs);
         parsers.put(Short[].class, this::parseWrapperShorts);
 
-        parsers.put(Map.class, this::parseMap);
-        parsers.put(AbstractMap.class, this::parseMap);
-        parsers.put(HashMap.class, this::parseMap);
-        parsers.put(EzyObject.class, this::parseObject);
-        parsers.put(EzyHashMap.class, this::parseObject);
-        parsers.put(EzyArray.class, this::parseArray);
-        parsers.put(EzyArrayList.class, this::parseArray);
-        parsers.put(Collection.class, this::parseCollection);
-        parsers.put(AbstractCollection.class, this::parseCollection);
-        parsers.put(Set.class, this::parseCollection);
-        parsers.put(AbstractSet.class, this::parseCollection);
-        parsers.put(List.class, this::parseCollection);
-        parsers.put(AbstractList.class, this::parseCollection);
-        parsers.put(HashSet.class, this::parseCollection);
-        parsers.put(ArrayList.class, this::parseCollection);
+        EzyParser<Object, ByteBuffer> mapParser = new ContainerParser(this::openMap);
+        EzyParser<Object, ByteBuffer> objectParser = new ContainerParser(this::openObject);
+        EzyParser<Object, ByteBuffer> arrayParser = new ContainerParser(this::openArray);
+        EzyParser<Object, ByteBuffer> collectionParser = new ContainerParser(this::openCollection);
+        parsers.put(Map.class, mapParser);
+        parsers.put(AbstractMap.class, mapParser);
+        parsers.put(HashMap.class, mapParser);
+        parsers.put(EzyObject.class, objectParser);
+        parsers.put(EzyHashMap.class, objectParser);
+        parsers.put(EzyArray.class, arrayParser);
+        parsers.put(EzyArrayList.class, arrayParser);
+        parsers.put(Collection.class, collectionParser);
+        parsers.put(AbstractCollection.class, collectionParser);
+        parsers.put(Set.class, collectionParser);
+        parsers.put(AbstractSet.class, collectionParser);
+        parsers.put(List.class, collectionParser);
+        parsers.put(AbstractList.class, collectionParser);
+        parsers.put(HashSet.class, collectionParser);
+        parsers.put(ArrayList.class, collectionParser);
 
         parsers.put(BigInteger.class, this::parseValueToString);
         parsers.put(BigDecimal.class, this::parseBigDecimalToString);
@@ -317,13 +328,9 @@ public class MsgPackToByteBufferSerializer
 
     @SuppressWarnings("rawtypes")
     protected ByteBuffer parseArray(Iterator iterator, int size) {
-        int index = 1;
-        ByteBuffer[] buffers = new ByteBuffer[size + 1];
-        buffers[0] = ByteBuffer.wrap(parseArraySize(size));
-        while (iterator.hasNext()) {
-            buffers[index++] = write(iterator.next());
-        }
-        return EzyByteBuffers.merge(buffers);
+        List<ByteBuffer> buffers = new ArrayList<>();
+        writeFrames(openIterator(iterator, size, null, buffers), buffers);
+        return merge(buffers);
     }
 
     @SuppressWarnings({"rawtypes"})
@@ -369,15 +376,9 @@ public class MsgPackToByteBufferSerializer
     }
 
     protected ByteBuffer parseEntries(Set<Entry<Object, Object>> entries) {
-        int index = 1;
-        int size = entries.size();
-        ByteBuffer[] buffers = new ByteBuffer[size * 2 + 1];
-        buffers[0] = ByteBuffer.wrap(parseMapSize(size));
-        for (Entry<Object, Object> e : entries) {
-            buffers[index++] = write(e.getKey());
-            buffers[index++] = write(e.getValue());
-        }
-        return EzyByteBuffers.merge(buffers);
+        List<ByteBuffer> buffers = new ArrayList<>();
+        writeFrames(openEntries(entries, null, buffers), buffers);
+        return merge(buffers);
     }
 
     protected byte[] parseMapSize(int size) {
@@ -390,5 +391,150 @@ public class MsgPackToByteBufferSerializer
 
     protected ByteBuffer parseValueToString(Object value) {
         return parseString(value.toString());
+    }
+
+    private WriteFrame writeItem(
+        Object value,
+        WriteFrame parent,
+        List<ByteBuffer> buffers
+    ) {
+        if (value == null) {
+            buffers.add(parseNil());
+            return parent;
+        }
+        EzyParser<Object, ByteBuffer> parser = getParser(value.getClass());
+        if (parser instanceof ContainerParser) {
+            return ((ContainerParser) parser).opener.open(value, parent, buffers);
+        }
+        buffers.add(
+            parser != null
+                ? parseWithParser(parser, value)
+                : parseWithNoParser(value)
+        );
+        return parent;
+    }
+
+    private void writeFrames(WriteFrame frame, List<ByteBuffer> buffers) {
+        WriteFrame current = frame;
+        while (current != null) {
+            current = writeNext(current, buffers);
+        }
+    }
+
+    private WriteFrame writeNext(WriteFrame frame, List<ByteBuffer> buffers) {
+        if (frame.hasPendingValue) {
+            Object value = frame.pendingValue;
+            frame.pendingValue = null;
+            frame.hasPendingValue = false;
+            return writeItem(value, frame, buffers);
+        }
+        if (!frame.iterator.hasNext()) {
+            return frame.parent;
+        }
+        Object item = frame.iterator.next();
+        if (frame.entries) {
+            Entry<?, ?> entry = (Entry<?, ?>) item;
+            frame.pendingValue = entry.getValue();
+            frame.hasPendingValue = true;
+            return writeItem(entry.getKey(), frame, buffers);
+        }
+        return writeItem(item, frame, buffers);
+    }
+
+    @SuppressWarnings("unchecked")
+    private WriteFrame openMap(
+        Object value,
+        WriteFrame parent,
+        List<ByteBuffer> buffers
+    ) {
+        return openEntries(((Map<Object, Object>) value).entrySet(), parent, buffers);
+    }
+
+    private WriteFrame openObject(
+        Object value,
+        WriteFrame parent,
+        List<ByteBuffer> buffers
+    ) {
+        return openEntries(((EzyObject) value).entrySet(), parent, buffers);
+    }
+
+    private WriteFrame openArray(
+        Object value,
+        WriteFrame parent,
+        List<ByteBuffer> buffers
+    ) {
+        EzyArray array = (EzyArray) value;
+        return openIterator(array.iterator(), array.size(), parent, buffers);
+    }
+
+    private WriteFrame openCollection(
+        Object value,
+        WriteFrame parent,
+        List<ByteBuffer> buffers
+    ) {
+        Collection<?> collection = (Collection<?>) value;
+        return openIterator(collection.iterator(), collection.size(), parent, buffers);
+    }
+
+    private WriteFrame openEntries(
+        Set<Entry<Object, Object>> entries,
+        WriteFrame parent,
+        List<ByteBuffer> buffers
+    ) {
+        buffers.add(ByteBuffer.wrap(parseMapSize(entries.size())));
+        return new WriteFrame(parent, entries.iterator(), true);
+    }
+
+    private WriteFrame openIterator(
+        Iterator<?> iterator,
+        int size,
+        WriteFrame parent,
+        List<ByteBuffer> buffers
+    ) {
+        buffers.add(ByteBuffer.wrap(parseArraySize(size)));
+        return new WriteFrame(parent, iterator, false);
+    }
+
+    private static ByteBuffer merge(List<ByteBuffer> buffers) {
+        return EzyByteBuffers.merge(buffers.toArray(new ByteBuffer[0]));
+    }
+
+    @FunctionalInterface
+    private interface ContainerOpener {
+        WriteFrame open(Object value, WriteFrame parent, List<ByteBuffer> buffers);
+    }
+
+    private static final class WriteFrame {
+        private final WriteFrame parent;
+        private final Iterator<?> iterator;
+        private final boolean entries;
+        private Object pendingValue;
+        private boolean hasPendingValue;
+
+        private WriteFrame(
+            WriteFrame parent,
+            Iterator<?> iterator,
+            boolean entries
+        ) {
+            this.parent = parent;
+            this.iterator = iterator;
+            this.entries = entries;
+        }
+    }
+
+    private final class ContainerParser implements EzyParser<Object, ByteBuffer> {
+
+        private final ContainerOpener opener;
+
+        private ContainerParser(ContainerOpener opener) {
+            this.opener = opener;
+        }
+
+        @Override
+        public ByteBuffer parse(Object value) {
+            List<ByteBuffer> buffers = new ArrayList<>();
+            writeFrames(opener.open(value, null, buffers), buffers);
+            return merge(buffers);
+        }
     }
 }

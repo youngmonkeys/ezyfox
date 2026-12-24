@@ -3,6 +3,7 @@ package com.tvd12.ezyfox.binding.impl;
 import com.tvd12.ezyfox.binding.EzyReader;
 import com.tvd12.ezyfox.binding.EzyUnmarshaller;
 import com.tvd12.ezyfox.binding.EzyUnwrapper;
+import com.tvd12.ezyfox.binding.exception.EzyUnmarshalDepthException;
 import com.tvd12.ezyfox.binding.reader.*;
 import com.tvd12.ezyfox.entity.EzyArray;
 import com.tvd12.ezyfox.entity.EzyObject;
@@ -30,8 +31,16 @@ public class EzySimpleUnmarshaller
     protected final EzyMapFactory mapFactory = new EzyMapFactory();
     protected final EzyCollectionFactory collectionFactory = new EzyCollectionFactory();
     protected Map<Class, EzyUnwrapper> unwrappersByObjectType;
+    protected final int maxDepth;
+
+    public static final int DEFAULT_MAX_DEPTH = 500;
 
     public EzySimpleUnmarshaller() {
+        this(DEFAULT_MAX_DEPTH);
+    }
+
+    public EzySimpleUnmarshaller(int maxDepth) {
+        this.maxDepth = maxDepth > 0 ? maxDepth : DEFAULT_MAX_DEPTH;
         this.readersByObjectType = defaultReaders();
         this.readersByType = defaultReadersByType();
         this.unwrappersByObjectType = new ConcurrentHashMap<>();
@@ -75,23 +84,55 @@ public class EzySimpleUnmarshaller
 
     @Override
     public void unwrap(Object value, Object output) {
-        EzyUnwrapper unwrapper = unwrappersByObjectType.get(output.getClass());
-        if (unwrapper != null) {
-            unwrapper.unwrap(this, value, output);
-        }
+        new Session().unwrap(value, output);
     }
 
     @Override
     public <T> T unmarshal(Object value, Class<T> outType) {
+        return new Session().unmarshal(value, outType);
+    }
+
+    @Override
+    public <T> T unmarshal(Class<? extends EzyReader> readerClass, Object value) {
+        return new Session().unmarshal(readerClass, value);
+    }
+
+    @Override
+    public <K, V> Map<K, V> unmarshalMap(
+        Object value,
+        Class mapType,
+        Class<K> keyType,
+        Class<V> valueType
+    ) {
+        return new Session().unmarshalMap(value, mapType, keyType, valueType);
+    }
+
+    @Override
+    public <T> Collection<T> unmarshalCollection(
+        Object value,
+        Class collectionType,
+        Class<T> itemType
+    ) {
+        return new Session().unmarshalCollection(value, collectionType, itemType);
+    }
+
+    private void doUnwrap(EzyUnmarshaller session, Object value, Object output) {
+        EzyUnwrapper unwrapper = unwrappersByObjectType.get(output.getClass());
+        if (unwrapper != null) {
+            unwrapper.unwrap(session, value, output);
+        }
+    }
+
+    private <T> T doUnmarshal(EzyUnmarshaller session, Object value, Class<T> outType) {
         if (value == null) {
             return null;
         }
         EzyReader reader = EzyMaps.getValue(readersByObjectType, outType);
         if (reader != null) {
-            return (T) reader.read(this, value);
+            return (T) reader.read(session, value);
         }
         if (outType.isArray()) {
-            return (T) readArray(value, outType.getComponentType());
+            return (T) readArray(session, value, outType.getComponentType());
         }
         if (outType.isEnum()) {
             return (T) Enum.valueOf((Class<Enum>) outType, value.toString());
@@ -102,21 +143,24 @@ public class EzySimpleUnmarshaller
         throw new IllegalArgumentException("has no reader for " + outType);
     }
 
-    @Override
-    public <T> T unmarshal(Class<? extends EzyReader> readerClass, Object value) {
+    private <T> T doUnmarshalByReader(
+        EzyUnmarshaller session,
+        Class<? extends EzyReader> readerClass,
+        Object value
+    ) {
         if (value == null) {
             return null;
         }
         EzyReader reader = readersByType.get(readerClass);
         if (reader != null) {
-            return (T) reader.read(this, value);
+            return (T) reader.read(session, value);
         }
         throw new IllegalArgumentException("can't unmarshal value " +
             value + ", " + readerClass.getName() + " is not reader class");
     }
 
-    @Override
-    public <K, V> Map<K, V> unmarshalMap(
+    private <K, V> Map<K, V> doUnmarshalMap(
+        EzyUnmarshaller session,
         Object value,
         Class mapType,
         Class<K> keyType,
@@ -125,31 +169,26 @@ public class EzySimpleUnmarshaller
         Map map = mapFactory.newMap(mapType);
         EzyObject object = (EzyObject) value;
         for (Object key : object.keySet()) {
-            map.put(unmarshal(key, keyType), unmarshal((Object) object.get(key), valueType));
+            map.put(
+                session.unmarshal(key, keyType),
+                session.unmarshal((Object) object.get(key), valueType)
+            );
         }
         return map;
     }
 
-    @Override
-    public <T> Collection<T> unmarshalCollection(
+    private <T> Collection<T> doUnmarshalCollection(
+        EzyUnmarshaller session,
         Object value,
         Class collectionType,
         Class<T> itemType
     ) {
-        if (value instanceof Collection) {
-            return unmarshalCollection(((Collection) value).iterator(), collectionType, itemType);
-        }
-        return unmarshalCollection(((EzyArray) value).iterator(), collectionType, itemType);
-    }
-
-    private <T> Collection<T> unmarshalCollection(
-        Iterator iterator,
-        Class collectionType,
-        Class<T> itemType
-    ) {
+        Iterator iterator = value instanceof Collection
+            ? ((Collection) value).iterator()
+            : ((EzyArray) value).iterator();
         Collection<T> collection = collectionFactory.newCollection(collectionType);
         while (iterator.hasNext()) {
-            collection.add(unmarshal(iterator.next(), itemType));
+            collection.add(session.unmarshal(iterator.next(), itemType));
         }
         return collection;
     }
@@ -220,29 +259,117 @@ public class EzySimpleUnmarshaller
         return map;
     }
 
-    private Object readArray(Object array, Class componentType) {
+    private Object readArray(
+        EzyUnmarshaller session,
+        Object array,
+        Class componentType
+    ) {
         if (array instanceof EzyArray) {
-            return readArrayByArray((EzyArray) array, componentType);
+            return readArrayByArray(session, (EzyArray) array, componentType);
         } else if (array instanceof Collection) {
-            return readArrayByCollection((Collection) array, componentType);
+            return readArrayByCollection(session, (Collection) array, componentType);
         }
         return array;
     }
 
-    private Object readArrayByArray(EzyArray array, Class componentType) {
+    private Object readArrayByArray(
+        EzyUnmarshaller session,
+        EzyArray array,
+        Class componentType
+    ) {
         Object[] answer = (Object[]) Array.newInstance(componentType, array.size());
         for (int i = 0; i < array.size(); ++i) {
-            answer[i] = unmarshal((Object) array.get(i), componentType);
+            answer[i] = session.unmarshal((Object) array.get(i), componentType);
         }
         return answer;
     }
 
-    private Object readArrayByCollection(Collection collection, Class componentType) {
+    private Object readArrayByCollection(
+        EzyUnmarshaller session,
+        Collection collection,
+        Class componentType
+    ) {
         Object[] answer = (Object[]) Array.newInstance(componentType, collection.size());
         int index = 0;
         for (Object item : collection) {
-            answer[index++] = unmarshal(item, componentType);
+            answer[index++] = session.unmarshal(item, componentType);
         }
         return answer;
+    }
+
+    private final class Session implements EzyUnmarshaller {
+
+        private int depth;
+
+        @Override
+        public boolean containsUnwrapper(Class objectType) {
+            return EzySimpleUnmarshaller.this.containsUnwrapper(objectType);
+        }
+
+        @Override
+        public void unwrap(Object value, Object output) {
+            enter();
+            try {
+                doUnwrap(this, value, output);
+            } finally {
+                --depth;
+            }
+        }
+
+        @Override
+        public <T> T unmarshal(Object value, Class<T> outType) {
+            enter();
+            try {
+                return doUnmarshal(this, value, outType);
+            } finally {
+                --depth;
+            }
+        }
+
+        @Override
+        public <T> T unmarshal(Class<? extends EzyReader> readerClass, Object value) {
+            enter();
+            try {
+                return doUnmarshalByReader(this, readerClass, value);
+            } finally {
+                --depth;
+            }
+        }
+
+        @Override
+        public <K, V> Map<K, V> unmarshalMap(
+            Object value,
+            Class mapType,
+            Class<K> keyType,
+            Class<V> valueType
+        ) {
+            enter();
+            try {
+                return doUnmarshalMap(this, value, mapType, keyType, valueType);
+            } finally {
+                --depth;
+            }
+        }
+
+        @Override
+        public <T> Collection<T> unmarshalCollection(
+            Object value,
+            Class collectionType,
+            Class<T> itemType
+        ) {
+            enter();
+            try {
+                return doUnmarshalCollection(this, value, collectionType, itemType);
+            } finally {
+                --depth;
+            }
+        }
+
+        private void enter() {
+            if (depth >= maxDepth) {
+                throw new EzyUnmarshalDepthException(maxDepth);
+            }
+            ++depth;
+        }
     }
 }

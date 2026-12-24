@@ -79,7 +79,69 @@ public class MsgPackSimpleSerializerParseMethodsTest {
         Asserts.assertEqualsType(e, EzyCodecException.class);
     }
 
+    @Test
+    public void noParserFallbackTest() {
+        // given
+        FallbackSerializer serializer = new FallbackSerializer();
+        Object value = new Object();
+
+        // when
+        byte[] actual = serializer.serialize(value);
+        byte[] actualInArray = serializer.serialize(Arrays.asList(1, value));
+
+        // then
+        Asserts.assertEquals(actual, serializer.serialize("fallback"));
+        Asserts.assertEquals(actualInArray, serializer.serialize(Arrays.asList(1, "fallback")));
+    }
+
+    @Test
+    public void parserParseTest() {
+        // given
+        ParserSerializer serializer = new ParserSerializer();
+        Map<Object, Object> map = new LinkedHashMap<>();
+        map.put("a", Arrays.asList(1, 2));
+        List<Object> list = Arrays.asList(1, Arrays.asList(2, 3), map);
+        EzyObject object = EzyEntityFactory.newObject();
+        object.put("a", Arrays.asList(1, 2));
+        EzyArray array = EzyEntityFactory.newArray();
+        array.add(1);
+        array.add((Object) Arrays.asList(2, 3));
+        array.add(map);
+        Integer[] integers = new Integer[]{1, 2, 3};
+
+        // when
+        byte[] actualMap = serializer.parseByParser(map);
+
+        // then
+        Asserts.assertEquals(actualMap, serializer.serialize(map));
+        Asserts.assertEquals(serializer.parseByParser(list), serializer.serialize(list));
+        Asserts.assertEquals(serializer.parseByParser(object), serializer.serialize(map));
+        Asserts.assertEquals(serializer.parseByParser(array), serializer.serialize(list));
+        Asserts.assertEquals(serializer.parseByParser(integers), serializer.serialize(integers));
+        Asserts.assertEquals(serializer.parseByParser("abc"), serializer.serialize("abc"));
+        Asserts.assertEquals(serializer.parseByParser(123), serializer.serialize(123));
+        Asserts.assertEquals(
+            serializer.parseByParser(new byte[]{1, 2}),
+            serializer.serialize(new byte[]{1, 2})
+        );
+    }
+
     private static class CustomValue {}
+
+    private static class ParserSerializer extends MsgPackSimpleSerializer {
+
+        byte[] parseByParser(Object value) {
+            return parseWithParser(getParser(value.getClass()), value);
+        }
+    }
+
+    private static class FallbackSerializer extends MsgPackSimpleSerializer {
+
+        @Override
+        protected byte[] parseWithNoParser(Object value) {
+            return serialize("fallback");
+        }
+    }
 
     private static class ExSerializer extends MsgPackSimpleSerializer {
 

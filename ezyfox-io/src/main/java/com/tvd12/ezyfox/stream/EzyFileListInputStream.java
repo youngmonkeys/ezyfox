@@ -35,7 +35,7 @@ public class EzyFileListInputStream extends InputStream {
                     currentStream = new FileInputStream(files.get(currentFileIndex));
                 }
                 int b = currentStream.read();
-                if (b > 0) {
+                if (b >= 0) {
                     return b;
                 }
                 currentStream.close();

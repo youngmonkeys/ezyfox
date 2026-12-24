@@ -15,9 +15,17 @@ import java.util.Map.Entry;
 public class JacksonSimpleDeserializer implements EzyMessageDeserializer {
 
     protected final ObjectMapper objectMapper;
+    protected final int maxDepth;
+
+    public static final int DEFAULT_MAX_DEPTH = 1000;
 
     public JacksonSimpleDeserializer(ObjectMapper objectMapper) {
+        this(objectMapper, DEFAULT_MAX_DEPTH);
+    }
+
+    public JacksonSimpleDeserializer(ObjectMapper objectMapper, int maxDepth) {
         this.objectMapper = objectMapper;
+        this.maxDepth = maxDepth > 0 ? maxDepth : DEFAULT_MAX_DEPTH;
     }
 
     @Override
@@ -54,12 +62,13 @@ public class JacksonSimpleDeserializer implements EzyMessageDeserializer {
     }
 
     protected Object parse(JsonNode node) {
-        if (node.isArray()) {
-            return parseArray(node);
+        if (node.isArray() || node.isObject()) {
+            return parseContainer(node);
         }
-        if (node.isObject()) {
-            return parseObject(node);
-        }
+        return parseValue(node);
+    }
+
+    private Object parseValue(JsonNode node) {
         if (node.isBoolean()) {
             return parseBoolean(node);
         }
@@ -85,20 +94,88 @@ public class JacksonSimpleDeserializer implements EzyMessageDeserializer {
     }
 
     protected EzyArray parseArray(JsonNode node) {
-        EzyArray array = EzyEntityFactory.newArray();
-        for (JsonNode jsonNode : node) {
-            array.add(parse(jsonNode));
-        }
-        return array;
+        return (EzyArray) parseContainer(node);
     }
 
     protected EzyObject parseObject(JsonNode node) {
-        EzyObject object = EzyEntityFactory.newObject();
-        Iterator<Entry<String, JsonNode>> fields = node.fields();
-        while (fields.hasNext()) {
-            Entry<String, JsonNode> field = fields.next();
-            object.put(field.getKey(), parse(field.getValue()));
+        return (EzyObject) parseContainer(node);
+    }
+
+    private Object parseContainer(JsonNode root) {
+        ParseFrame frame = newFrame(null, null, root);
+        while (true) {
+            String key = null;
+            JsonNode child = null;
+            if (frame.array != null) {
+                if (frame.elements.hasNext()) {
+                    child = frame.elements.next();
+                }
+            } else if (frame.fields.hasNext()) {
+                Entry<String, JsonNode> field = frame.fields.next();
+                key = field.getKey();
+                child = field.getValue();
+            }
+            if (child == null) {
+                Object value = frame.value();
+                if (frame.parent == null) {
+                    return value;
+                }
+                frame.parent.add(frame.key, value);
+                frame = frame.parent;
+            } else if (child.isArray() || child.isObject()) {
+                frame = newFrame(frame, key, child);
+            } else {
+                frame.add(key, parseValue(child));
+            }
         }
-        return object;
+    }
+
+    private ParseFrame newFrame(ParseFrame parent, String key, JsonNode node) {
+        int depth = parent != null ? parent.depth + 1 : 1;
+        if (depth > maxDepth) {
+            throw new EzyCodecException(
+                "nesting depth exceeds the limit: " + maxDepth
+            );
+        }
+        return new ParseFrame(parent, key, node, depth);
+    }
+
+    private static final class ParseFrame {
+        private final ParseFrame parent;
+        private final String key;
+        private final int depth;
+        private final EzyArray array;
+        private final EzyObject object;
+        private final Iterator<JsonNode> elements;
+        private final Iterator<Entry<String, JsonNode>> fields;
+
+        private ParseFrame(ParseFrame parent, String key, JsonNode node, int depth) {
+            this.parent = parent;
+            this.key = key;
+            this.depth = depth;
+            if (node.isArray()) {
+                this.array = EzyEntityFactory.newArray();
+                this.object = null;
+                this.elements = node.elements();
+                this.fields = null;
+            } else {
+                this.array = null;
+                this.object = EzyEntityFactory.newObject();
+                this.elements = null;
+                this.fields = node.fields();
+            }
+        }
+
+        private Object value() {
+            return array != null ? array : object;
+        }
+
+        private void add(String key, Object value) {
+            if (array != null) {
+                array.add(value);
+            } else {
+                object.put(key, value);
+            }
+        }
     }
 }

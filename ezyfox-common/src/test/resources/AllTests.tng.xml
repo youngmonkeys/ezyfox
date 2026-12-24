@@ -16,6 +16,11 @@
             <package name="com.tvd12.ezyfox.testing.entity"></package>
         </packages>
     </test>
+    <test name="Exception">
+        <packages>
+            <package name="com.tvd12.ezyfox.testing.exception"></package>
+        </packages>
+    </test>
     <test name="Performance">
         <packages>
             <package name="com.tvd12.ezyfox.testing.performance"></package>

@@ -17,7 +17,7 @@ public class EzyObjectGetException extends IllegalArgumentException {
         Exception e
     ) {
         super(
-            "can't transform value: " + value +
+            "can't transform value: " + EzyExceptionValues.describeValue(value) +
                 " of key: " + key + " with outType: " + outType.getName(),
             e
         );
